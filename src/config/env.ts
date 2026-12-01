@@ -33,6 +33,7 @@ export const env = {
   isSupabaseConfigured: Boolean(
     parsed.data.SUPABASE_URL &&
       parsed.data.SUPABASE_SERVICE_ROLE_KEY &&
-      !parsed.data.SUPABASE_URL.includes('your-project-ref')
+      !parsed.data.SUPABASE_URL.includes('your-project-ref') &&
+      !parsed.data.SUPABASE_SERVICE_ROLE_KEY.startsWith('your-')
   ),
 };

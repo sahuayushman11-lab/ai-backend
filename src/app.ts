@@ -45,12 +45,15 @@ export function createApp() {
 
   app.use(express.json({ limit: '100kb' }));
 
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (_req, res) => {
+    const database = await dataStore.checkDatabaseConnection();
     res.json({
       status: 'ok',
       service: 'jansahayak-ai-backend',
       geminiConfigured: env.isGeminiConfigured,
       supabaseConfigured: env.isSupabaseConfigured,
+      supabaseReachable: database.reachable,
+      ...(database.error ? { supabaseErrorCode: database.error } : {}),
       storageMode: dataStore.storageMode,
       timestamp: new Date().toISOString(),
     });

@@ -37,6 +37,25 @@ class DataStore {
   private feedback: ImpactFeedbackRecord[] = [];
   private officialReferralsCount = 0;
 
+  private throwDatabaseError(operation: string, error: { message: string; code?: string } | null): void {
+    if (!error) return;
+    const code = error.code ? ` (${error.code})` : '';
+    console.error(`[Supabase] ${operation}${code}: ${error.message}`);
+    throw new Error(`Supabase ${operation} failed${code}: ${error.message}`);
+  }
+
+  async checkDatabaseConnection(): Promise<{ configured: boolean; reachable: boolean; error?: string }> {
+    const sb = getSupabaseAdmin();
+    if (!sb) return { configured: false, reachable: false };
+
+    const { error } = await sb.from('profiles').select('id', { head: true }).limit(1);
+    if (error) {
+      console.error(`[Supabase] Health check failed${error.code ? ` (${error.code})` : ''}: ${error.message}`);
+      return { configured: true, reachable: false, error: error.code || 'DATABASE_UNAVAILABLE' };
+    }
+    return { configured: true, reachable: true };
+  }
+
   get storageMode(): 'supabase_postgres' | 'local_fallback' {
     return getSupabaseAdmin() ? 'supabase_postgres' : 'local_fallback';
   }
@@ -102,8 +121,9 @@ class DataStore {
     const sb = getSupabaseAdmin();
     if (sb) {
       const { data, error } = await sb.from('profiles').insert(profile).select('*').single();
-      if (!error && data) return data as UserProfile;
-      if (error) throw new Error(`Failed to create profile in Supabase: ${error.message}`);
+      this.throwDatabaseError('create profile', error);
+      if (!data) throw new Error('Supabase create profile returned no profile row.');
+      return data as UserProfile;
     }
 
     this.profiles.set(profile.id, profile);
@@ -117,7 +137,9 @@ class DataStore {
     const sb = getSupabaseAdmin();
     if (sb) {
       const { data, error } = await sb.from('profiles').update(updates).eq('id', userId).select('*').single();
-      if (!error && data) return data as UserProfile;
+      this.throwDatabaseError('update profile', error);
+      if (!data) throw new Error('Supabase update profile returned no profile row.');
+      return data as UserProfile;
     }
     const existing = this.profiles.get(userId);
     if (!existing) return null;
@@ -155,7 +177,9 @@ class DataStore {
     const sb = getSupabaseAdmin();
     if (sb) {
       const { data, error } = await sb.from('agent_sessions').insert(session).select('*').single();
-      if (!error && data) return data as AgentSession;
+      this.throwDatabaseError('create agent session', error);
+      if (!data) throw new Error('Supabase create agent session returned no session row.');
+      return data as AgentSession;
     }
     this.sessions.set(session.id, session);
     return session;
@@ -205,7 +229,9 @@ class DataStore {
         .eq('id', sessionId)
         .select('*')
         .single();
-      if (!error && data) return data as AgentSession;
+      this.throwDatabaseError('update agent session', error);
+      if (!data) throw new Error('Supabase update agent session returned no session row.');
+      return data as AgentSession;
     }
     const existing = this.sessions.get(sessionId);
     if (!existing) return null;
@@ -218,7 +244,8 @@ class DataStore {
     const sb = getSupabaseAdmin();
     if (sb) {
       const { error } = await sb.from('agent_events').insert(event);
-      if (error) console.warn('Supabase saveEvent warning:', error.message);
+      this.throwDatabaseError('save agent event', error);
+      return;
     }
     const list = this.events.get(event.session_id) ?? [];
     list.push(event);
@@ -322,7 +349,9 @@ class DataStore {
         .upsert({ user_id: userId, resource_id: resourceId }, { onConflict: 'user_id,resource_id' })
         .select('*')
         .single();
-      if (!error && data) return data as SavedResourceRecord;
+      this.throwDatabaseError('save resource', error);
+      if (!data) throw new Error('Supabase save resource returned no saved-resource row.');
+      return data as SavedResourceRecord;
     }
 
     const existing = this.savedResources.find((s) => s.user_id === userId && s.resource_id === resourceId);
@@ -365,7 +394,9 @@ class DataStore {
     const sb = getSupabaseAdmin();
     if (sb) {
       const { data, error } = await sb.from('action_plans').insert(plan).select('*').single();
-      if (!error && data) return data as ActionPlanRecord;
+      this.throwDatabaseError('save action plan', error);
+      if (!data) throw new Error('Supabase save action plan returned no action-plan row.');
+      return data as ActionPlanRecord;
     }
 
     const existing = this.actionPlans.get(input.sessionId) ?? [];
@@ -403,7 +434,9 @@ class DataStore {
     const sb = getSupabaseAdmin();
     if (sb) {
       const { data, error } = await sb.from('approval_requests').insert(record).select('*').single();
-      if (!error && data) return data as ApprovalRequestRecord;
+      this.throwDatabaseError('create approval request', error);
+      if (!data) throw new Error('Supabase create approval request returned no approval row.');
+      return data as ApprovalRequestRecord;
     }
     this.approvals.set(record.id, record);
     return record;
@@ -458,7 +491,9 @@ class DataStore {
         .eq('user_id', userId)
         .select('*')
         .single();
-      if (!error && data) return data as ApprovalRequestRecord;
+      this.throwDatabaseError('resolve approval request', error);
+      if (!data) throw new Error('Supabase resolve approval request returned no approval row.');
+      return data as ApprovalRequestRecord;
     }
 
     const updated = { ...existing, ...updates };
@@ -488,7 +523,9 @@ class DataStore {
     };
     const sb = getSupabaseAdmin();
     if (sb) {
-      await sb.from('audit_logs').insert(entry);
+      const { error } = await sb.from('audit_logs').insert(entry);
+      this.throwDatabaseError('save audit log', error);
+      return;
     }
     this.auditLogs.push(entry);
   }
@@ -512,7 +549,9 @@ class DataStore {
     const sb = getSupabaseAdmin();
     if (sb) {
       const { data, error } = await sb.from('impact_feedback').insert(record).select('*').single();
-      if (!error && data) return data as ImpactFeedbackRecord;
+      this.throwDatabaseError('save impact feedback', error);
+      if (!data) throw new Error('Supabase save impact feedback returned no feedback row.');
+      return data as ImpactFeedbackRecord;
     }
     this.feedback.push(record);
     return record;
